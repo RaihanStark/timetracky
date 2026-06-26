@@ -22,6 +22,10 @@ Wise, Stripe, or your accountant). No timers, no background tracking, no
 cloud — you fill in your hours the way you'd fill a timesheet, and everything
 stays in a local database on your machine.
 
+<div align="center">
+  <img src="docs/screenshot.png" width="760" alt="Timetracky calendar view" />
+</div>
+
 ## ✨ Features
 
 - 📅 **Calendar logging** — a monthly calendar where you click any day to log
