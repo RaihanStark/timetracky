@@ -1,0 +1,39 @@
+# nfpm configuration for building the Timetracky RPM.
+# Build with:  nfpm package -f packaging/nfpm.yaml --packager rpm --target dist/
+name: timetracky
+arch: amd64
+platform: linux
+version: ${VERSION}
+section: utils
+priority: optional
+maintainer: Raihan <dev@byraihan.com>
+description: |
+  Timetracky — manual time tracking and client reporting.
+  A simple desktop app to log billable hours on a monthly calendar,
+  manage clients and rates, and export per-client time reports as PDF
+  to attach to your invoices.
+vendor: Raihan
+homepage: https://github.com/RaihanStark/timetracky
+license: MIT
+
+depends:
+  - mesa-libGL
+  - libX11
+  - libXcursor
+  - libXrandr
+  - libXinerama
+  - libXi
+
+contents:
+  - src: ./time-tracker/dist/timetracky
+    dst: /usr/bin/timetracky
+    file_info:
+      mode: 0755
+  - src: ./packaging/timetracky.desktop
+    dst: /usr/share/applications/timetracky.desktop
+  - src: ./packaging/timetracky.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/timetracky.svg
+  - src: ./LICENSE
+    dst: /usr/share/licenses/timetracky/LICENSE
+  - src: ./README.md
+    dst: /usr/share/doc/timetracky/README.md

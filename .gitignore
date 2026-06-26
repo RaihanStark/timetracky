@@ -1,0 +1,7 @@
+# Build artifacts
+/dist/
+/time-tracker/dist/
+/time-tracker/timetracky
+/time-tracker/time-tracker
+*.rpm
+*.tar.gz

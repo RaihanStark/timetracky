@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Timetracky
+GenericName=Time Tracker
+Comment=Manual time tracking and client reporting
+Exec=timetracky
+Icon=timetracky
+Terminal=false
+Categories=Office;Finance;ProjectManagement;
+Keywords=time;tracking;invoice;billing;freelance;report;
+StartupNotify=true
