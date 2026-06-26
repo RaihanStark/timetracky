@@ -11,6 +11,7 @@
 [![Go](https://img.shields.io/badge/Go-1.25%2B-00ADD8?style=flat-square&logo=go)](https://go.dev)
 [![Platform](https://img.shields.io/badge/platform-Linux-333?style=flat-square&logo=linux)](#-install)
 [![Built with Fyne](https://img.shields.io/badge/GUI-Fyne-2596be?style=flat-square)](https://fyne.io)
+[![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-db61a2?style=flat-square&logo=githubsponsors)](https://github.com/sponsors/RaihanStark)
 
 </div>
 
@@ -115,6 +116,12 @@ time-tracker/               the application (Go module)
 Your database is stored at `~/.config/time-tracker/data.db` (Linux). Back it up
 by copying that file. An older `data.json` is imported automatically on first
 run.
+
+## ❤️ Support
+
+If Timetracky saves you time, consider
+[**sponsoring the project**](https://github.com/sponsors/RaihanStark) — it helps
+keep development going. Thank you!
 
 ## 📄 License
 
