@@ -87,7 +87,7 @@ cd timetracky/time-tracker
 go run .
 ```
 
-Or use the Makefile shortcut:
+Or use the Makefile shortcut from the repo root:
 
 ```sh
 make dev    # same as `go run .`

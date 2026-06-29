@@ -1,16 +1,19 @@
+# The Go module lives in the time-tracker/ subdirectory.
+MODULE_DIR := time-tracker
+
 .PHONY: dev run build test
 
 # Run the app in dev mode straight from source (no binary produced).
 dev:
-	go run .
+	cd $(MODULE_DIR) && go run .
 
 # Alias for `make dev`.
 run: dev
 
 # Compile a release binary.
 build:
-	go build -o timetracky .
+	cd $(MODULE_DIR) && go build -o timetracky .
 
 # Run the test suite.
 test:
-	go test ./...
+	cd $(MODULE_DIR) && go test ./...
