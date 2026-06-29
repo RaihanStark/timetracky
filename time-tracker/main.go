@@ -7,7 +7,6 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
-	"fyne.io/fyne/v2/theme"
 
 	"timetracker/internal/store"
 	"timetracker/internal/ui"
@@ -22,13 +21,18 @@ func main() {
 	if err != nil {
 		log.Fatalf("opening store at %s: %v", path, err)
 	}
+	defer st.Close()
 
 	a := app.NewWithID("app.garde.timetracker")
-	a.Settings().SetTheme(theme.DefaultTheme())
-	w := a.NewWindow("Time Tracker — Manual Billing")
+	a.Settings().SetTheme(ui.Theme())
+	a.SetIcon(ui.Logo())
+
+	w := a.NewWindow("Timetracky")
+	w.SetIcon(ui.Logo())
 
 	gui := ui.New(st, w)
 	w.SetContent(gui.Build())
-	w.Resize(fyne.NewSize(920, 600))
+	w.Resize(fyne.NewSize(980, 680))
+	w.CenterOnScreen()
 	w.ShowAndRun()
 }

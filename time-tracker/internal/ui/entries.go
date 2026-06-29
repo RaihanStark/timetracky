@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"image/color"
 	"sort"
 	"strconv"
@@ -12,6 +11,7 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -32,7 +32,8 @@ func (u *UI) buildEntriesTab() fyne.CanvasObject {
 	monthLabel.Alignment = fyne.TextAlignCenter
 
 	clientFilter := widget.NewSelect(nil, nil)
-	totalsLabel := widget.NewLabel("")
+	clientFilter.PlaceHolder = "All clients"
+	totalsStrip := container.NewGridWithColumns(2)
 
 	grid := container.NewGridWithColumns(7)
 
@@ -96,16 +97,23 @@ func (u *UI) buildEntriesTab() fyne.CanvasObject {
 		}
 		grid.Refresh()
 
+		fg := theme.Color(theme.ColorNameForeground)
+		primary := theme.Color(theme.ColorNamePrimary)
+		tiles := []fyne.CanvasObject{
+			statTile("Logged this month", model.FormatDuration(monthMin), fg),
+		}
 		if filterClientID != "" {
 			var curCode string
 			if c := data.ClientByID(filterClientID); c != nil {
 				curCode = c.Currency
 			}
-			totalsLabel.SetText(fmt.Sprintf("  This month:  %s   •   %s",
-				model.FormatDuration(monthMin), model.FormatMoney(monthAmt, curCode)))
+			tiles = append(tiles, statTile("Billable this month", model.FormatMoney(monthAmt, curCode), primary))
 		} else {
-			totalsLabel.SetText(fmt.Sprintf("  This month:  %s logged", model.FormatDuration(monthMin)))
+			tiles = append(tiles, statTile("Billable this month", "Filter by client",
+				theme.Color(theme.ColorNamePlaceHolder)))
 		}
+		totalsStrip.Objects = tiles
+		totalsStrip.Refresh()
 	}
 
 	refresh := func() {
@@ -154,11 +162,17 @@ func (u *UI) buildEntriesTab() fyne.CanvasObject {
 		monthLabel,
 	)
 
-	topBar := container.NewBorder(nil, nil, label("Calendar"), clientFilter)
-	top := container.NewVBox(topBar, nav, header, widget.NewSeparator())
-	bottom := container.NewVBox(widget.NewSeparator(), totalsLabel)
+	filterBox := container.NewBorder(nil, nil, widget.NewIcon(theme.AccountIcon()), nil, clientFilter)
+	top := container.NewVBox(
+		pageHeader("Calendar", "Click any day to log your billable time", filterBox),
+		container.NewPadded(nav),
+		container.NewPadded(header),
+	)
+	bottom := container.NewVBox(widget.NewSeparator(), container.NewPadded(totalsStrip))
 
-	return container.NewBorder(top, bottom, nil, nil, container.NewVScroll(grid))
+	body := container.NewBorder(top, bottom, nil, nil,
+		container.NewVScroll(container.NewPadded(surface(grid))))
+	return body
 }
 
 // openDay shows all time entries for a single day with add/edit/delete.
@@ -183,6 +197,12 @@ func (u *UI) openDay(date time.Time, filterClientID string) {
 		}
 		return "(deleted)"
 	}
+	clientCurrency := func(id string) string {
+		if c := data.ClientByID(id); c != nil {
+			return c.Currency
+		}
+		return "USD"
+	}
 
 	var dlg dialog.Dialog
 	reopen := func() {
@@ -197,20 +217,31 @@ func (u *UI) openDay(date time.Time, filterClientID string) {
 	for _, e := range entries {
 		e := e
 		totalMin += e.Minutes
-		title := widget.NewLabel(fmt.Sprintf("%s — %s", clientName(e.ClientID), model.FormatDuration(e.Minutes)))
-		title.TextStyle = fyne.TextStyle{Bold: true}
+
+		titleText := widget.NewLabel(clientName(e.ClientID))
+		titleText.TextStyle = fyne.TextStyle{Bold: true}
+		titleRow := container.NewHBox(titleText)
+		if e.Billed {
+			titleRow.Add(pill("BILLED", theme.Color(theme.ColorNameSuccess)))
+		}
+
 		desc := e.Description
 		if desc == "" {
 			desc = "(no description)"
 		}
-		sub := widget.NewLabel(fmt.Sprintf("%s   •   %s", desc,
-			strconv.FormatFloat(e.Amount(), 'f', 2, 64)))
-		sub.Wrapping = fyne.TextWrapWord
+		descLabel := widget.NewLabel(desc)
+		descLabel.Wrapping = fyne.TextWrapWord
+
+		dur := canvas.NewText(model.FormatDuration(e.Minutes), theme.Color(theme.ColorNamePrimary))
+		dur.TextStyle = fyne.TextStyle{Bold: true}
+		dur.TextSize = 15
+		amt := muted(model.FormatMoney(e.Amount(), clientCurrency(e.ClientID)))
 
 		editBtn := widget.NewButtonWithIcon("", theme.DocumentCreateIcon(), func() {
 			dlg.Hide()
 			u.entryForm(e, true, reopen)
 		})
+		editBtn.Importance = widget.LowImportance
 		delBtn := widget.NewButtonWithIcon("", theme.DeleteIcon(), func() {
 			dialog.ShowConfirm("Delete entry", "Delete this time entry?", func(ok bool) {
 				if !ok {
@@ -224,16 +255,21 @@ func (u *UI) openDay(date time.Time, filterClientID string) {
 				reopen()
 			}, u.win)
 		})
-		btns := container.NewHBox(editBtn, delBtn)
-		rows.Add(container.NewBorder(nil, nil, nil, btns,
-			container.NewVBox(title, sub)))
-		rows.Add(widget.NewSeparator())
+		delBtn.Importance = widget.LowImportance
+
+		left := container.NewVBox(titleRow, descLabel)
+		right := container.NewVBox(
+			container.NewHBox(layout.NewSpacer(), dur),
+			container.NewHBox(layout.NewSpacer(), amt),
+			container.NewHBox(layout.NewSpacer(), editBtn, delBtn),
+		)
+		rows.Add(surface(container.NewBorder(nil, nil, nil, right, left)))
 	}
 
 	if len(entries) == 0 {
 		empty := widget.NewLabel("No time logged on this day yet.")
 		empty.Alignment = fyne.TextAlignCenter
-		rows.Add(empty)
+		rows.Add(container.NewPadded(empty))
 	}
 
 	addBtn := widget.NewButtonWithIcon("Add entry", theme.ContentAddIcon(), func() {
@@ -245,15 +281,19 @@ func (u *UI) openDay(date time.Time, filterClientID string) {
 		dlg.Hide()
 		u.entryForm(model.TimeEntry{Date: date}, false, reopen)
 	})
+	addBtn.Importance = widget.HighImportance
 
-	footer := widget.NewLabel(fmt.Sprintf("Total: %s", model.FormatDuration(totalMin)))
-	footer.TextStyle = fyne.TextStyle{Bold: true}
+	footerLabel := widget.NewLabel("Total logged")
+	footerVal := canvas.NewText(model.FormatDuration(totalMin), theme.Color(theme.ColorNamePrimary))
+	footerVal.TextStyle = fyne.TextStyle{Bold: true}
+	footerVal.TextSize = 16
+	footer := container.NewBorder(nil, nil, footerLabel, footerVal)
 
 	scroll := container.NewVScroll(rows)
-	scroll.SetMinSize(fyne.NewSize(420, 260))
+	scroll.SetMinSize(fyne.NewSize(440, 300))
 	content := container.NewBorder(
-		container.NewVBox(addBtn, widget.NewSeparator()),
-		footer, nil, nil, scroll)
+		container.NewVBox(container.NewHBox(layout.NewSpacer(), addBtn), widget.NewSeparator()),
+		container.NewVBox(widget.NewSeparator(), footer), nil, nil, scroll)
 
 	dlg = dialog.NewCustom(date.Format("Monday, 2 January 2006"), "Close", content, u.win)
 	dlg.Resize(fyne.NewSize(480, 420))
@@ -445,24 +485,32 @@ func newDayCell() *dayCell {
 	}
 	c.bg.StrokeColor = theme.Color(theme.ColorNameSeparator)
 	c.bg.StrokeWidth = 1
+	c.bg.CornerRadius = 8
 	c.dayText.TextSize = 14
 	c.sumText.TextSize = 11
+	c.sumText.TextStyle = fyne.TextStyle{Bold: true}
 	c.ExtendBaseWidget(c)
 	return c
 }
 
 func (c *dayCell) setDay(day int, inMonth, isToday bool) {
 	c.dayText.Text = strconv.Itoa(day)
-	if inMonth {
-		c.dayText.Color = theme.Color(theme.ColorNameForeground)
-	} else {
-		c.dayText.Color = theme.Color(theme.ColorNameDisabled)
-	}
-	if isToday {
-		c.bg.FillColor = tint(theme.Color(theme.ColorNamePrimary), 0.18)
+	primary := theme.Color(theme.ColorNamePrimary)
+	switch {
+	case isToday:
+		c.bg.FillColor = tint(primary, 0.16)
+		c.bg.StrokeColor = primary
+		c.dayText.Color = primary
 		c.dayText.TextStyle = fyne.TextStyle{Bold: true}
-	} else {
+	case inMonth:
 		c.bg.FillColor = color.Transparent
+		c.bg.StrokeColor = theme.Color(theme.ColorNameSeparator)
+		c.dayText.Color = theme.Color(theme.ColorNameForeground)
+		c.dayText.TextStyle = fyne.TextStyle{}
+	default:
+		c.bg.FillColor = color.Transparent
+		c.bg.StrokeColor = theme.Color(theme.ColorNameSeparator)
+		c.dayText.Color = theme.Color(theme.ColorNameDisabled)
 		c.dayText.TextStyle = fyne.TextStyle{}
 	}
 }
@@ -493,9 +541,9 @@ func (r *dayCellRenderer) Layout(size fyne.Size) {
 	r.cell.sumText.Move(fyne.NewPos(5, size.Height-sh-3))
 }
 
-func (r *dayCellRenderer) MinSize() fyne.Size      { return fyne.NewSize(70, 58) }
+func (r *dayCellRenderer) MinSize() fyne.Size           { return fyne.NewSize(78, 66) }
 func (r *dayCellRenderer) Objects() []fyne.CanvasObject { return r.objects }
-func (r *dayCellRenderer) Destroy()                {}
+func (r *dayCellRenderer) Destroy()                     {}
 func (r *dayCellRenderer) Refresh() {
 	canvas.Refresh(r.cell.bg)
 	r.cell.dayText.Refresh()

@@ -21,9 +21,9 @@ func (u *UI) buildClientsTab() fyne.CanvasObject {
 		clients := u.store.Snapshot().Clients
 		rows.Objects = nil
 		if len(clients) == 0 {
-			empty := widget.NewLabel("No clients yet. Click “Add Client” to begin.")
+			empty := widget.NewLabel("No clients yet. Click “Add Client” to add your first one.")
 			empty.Alignment = fyne.TextAlignCenter
-			rows.Add(empty)
+			rows.Add(container.NewPadded(empty))
 			rows.Refresh()
 			return
 		}
@@ -32,15 +32,20 @@ func (u *UI) buildClientsTab() fyne.CanvasObject {
 			name := widget.NewLabel(c.Name)
 			name.TextStyle = fyne.TextStyle{Bold: true}
 
-			sub := model.FormatMoney(c.HourlyRate, c.Currency) + " / hour"
-			if c.Email != "" {
-				sub = c.Email + "   •   " + sub
+			emailText := c.Email
+			if emailText == "" {
+				emailText = "No email on file"
 			}
-			info := container.NewVBox(name, widget.NewLabel(sub))
+			details := container.NewVBox(name, muted(emailText))
+			left := container.NewHBox(avatar(initials(c.Name)), details)
+
+			ratePill := pill(model.FormatMoney(c.HourlyRate, c.Currency)+" / hr",
+				theme.Color(theme.ColorNamePrimary))
 
 			editBtn := widget.NewButtonWithIcon("", theme.DocumentCreateIcon(), func() {
 				u.clientForm(c, true)
 			})
+			editBtn.Importance = widget.LowImportance
 			delBtn := widget.NewButtonWithIcon("", theme.DeleteIcon(), func() {
 				dialog.ShowConfirm("Delete client",
 					"Delete \""+c.Name+"\" and all its time entries?",
@@ -55,10 +60,10 @@ func (u *UI) buildClientsTab() fyne.CanvasObject {
 						u.refreshAll()
 					}, u.win)
 			})
-			actions := container.NewHBox(editBtn, delBtn)
+			delBtn.Importance = widget.LowImportance
+			right := container.NewHBox(ratePill, editBtn, delBtn)
 
-			rows.Add(container.NewBorder(nil, nil, nil, actions, info))
-			rows.Add(widget.NewSeparator())
+			rows.Add(surface(container.NewBorder(nil, nil, left, right)))
 		}
 		rows.Refresh()
 	}
@@ -67,12 +72,12 @@ func (u *UI) buildClientsTab() fyne.CanvasObject {
 	addBtn := widget.NewButtonWithIcon("Add Client", theme.ContentAddIcon(), func() {
 		u.clientForm(model.Client{Currency: "USD"}, false)
 	})
-	top := container.NewBorder(nil, nil, label("Clients"), addBtn)
+	addBtn.Importance = widget.HighImportance
 
 	return container.NewBorder(
-		container.NewVBox(top, widget.NewSeparator()),
+		pageHeader("Clients", "People and companies you bill by the hour", addBtn),
 		nil, nil, nil,
-		container.NewVScroll(rows),
+		container.NewVScroll(container.NewPadded(rows)),
 	)
 }
 

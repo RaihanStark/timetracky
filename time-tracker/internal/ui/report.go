@@ -71,7 +71,7 @@ func (u *UI) buildReportTab() fyne.CanvasObject {
 		return client, from, to, true
 	}
 
-	genBtn := widget.NewButtonWithIcon("Generate", theme.ViewRefreshIcon(), func() {
+	genBtn := widget.NewButtonWithIcon("Generate", theme.SearchIcon(), func() {
 		client, from, to, ok := resolve()
 		if !ok {
 			return
@@ -145,17 +145,25 @@ func (u *UI) buildReportTab() fyne.CanvasObject {
 			}, u.win)
 	})
 
-	form := container.NewVBox(
-		label("Time Tracking Report"),
+	genBtn.Importance = widget.HighImportance
+
+	controls := surface(container.NewVBox(
 		widget.NewForm(
 			widget.NewFormItem("Client", clientSel),
 			widget.NewFormItem("From", fromBtn),
 			widget.NewFormItem("To", toBtn),
 			widget.NewFormItem("", unbilled),
 		),
-		container.NewHBox(genBtn, exportBtn, markBtn),
 		widget.NewSeparator(),
+		container.NewHBox(genBtn, exportBtn, markBtn),
+	))
+
+	top := container.NewVBox(
+		pageHeader("Reports", "Generate a billing report and export it as PDF", nil),
+		container.NewPadded(controls),
+		container.NewPadded(muted("Preview")),
 	)
 
-	return container.NewBorder(form, nil, nil, nil, output)
+	return container.NewBorder(top, nil, nil, nil,
+		container.NewPadded(surface(output)))
 }
