@@ -77,6 +77,24 @@ go build -o timetracky .
 ./timetracky
 ```
 
+## 🛠️ Run in dev mode
+
+Want to hack on Timetracky without building a binary first? Run it straight from
+source — Go compiles and launches the app in one step:
+
+```sh
+cd timetracky/time-tracker
+go run .
+```
+
+Or use the Makefile shortcut from the repo root:
+
+```sh
+make dev    # same as `go run .`
+make test   # run the test suite
+make build  # produce the `timetracky` binary
+```
+
 ## 🚀 Usage
 
 1. **Clients** → *Add Client*, set an hourly rate and currency.
