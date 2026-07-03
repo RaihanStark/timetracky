@@ -16,10 +16,23 @@ type Client struct {
 	Currency   string  `json:"currency"`
 }
 
-// TimeEntry is a single manually-recorded block of billable work.
+// Project is a distinct body of work for a client. Journal entries hang off a
+// project so progress and time can be reported per project.
+type Project struct {
+	ID          string `json:"id"`
+	ClientID    string `json:"client_id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Status      string `json:"status"` // one of ProjectStatuses; "" == Active
+}
+
+// TimeEntry is a single manually-recorded block of work — the core unit of the
+// work journal. It carries billing fields (minutes/rate/billed) plus journaling
+// metadata (project, category, status, highlight/blocker flags, tags).
 type TimeEntry struct {
 	ID          string    `json:"id"`
 	ClientID    string    `json:"client_id"`
+	ProjectID   string    `json:"project_id"`
 	Date        time.Time `json:"date"`
 	Description string    `json:"description"`
 	Minutes     int       `json:"minutes"`
@@ -27,6 +40,37 @@ type TimeEntry struct {
 	// the client at creation time so later rate changes don't rewrite history.
 	Rate   float64 `json:"rate"`
 	Billed bool    `json:"billed"`
+	// Journaling metadata.
+	Category  string   `json:"category"`  // one of Categories, or ""
+	Status    string   `json:"status"`    // one of EntryStatuses, or ""
+	Highlight bool     `json:"highlight"` // surface to the client this week
+	Blocker   bool     `json:"blocker"`   // needs attention / is blocked
+	Tags      []string `json:"tags"`
+}
+
+// Categories are the selectable work types for a journal entry.
+var Categories = []string{"Feature", "Bug", "Meeting", "Research", "Review", "Ops", "Other"}
+
+// EntryStatuses are the selectable progress states for a journal entry.
+var EntryStatuses = []string{"In progress", "Blocked", "Done"}
+
+// ProjectStatuses are the selectable states for a project.
+var ProjectStatuses = []string{"Active", "On hold", "Done"}
+
+// TagsString joins tags into the comma-separated form used for storage/display.
+func TagsString(tags []string) string {
+	return strings.Join(tags, ", ")
+}
+
+// ParseTags splits a comma-separated string into trimmed, non-empty tags.
+func ParseTags(s string) []string {
+	var out []string
+	for _, t := range strings.Split(s, ",") {
+		if t = strings.TrimSpace(t); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // Hours returns the entry duration in decimal hours.
@@ -41,8 +85,9 @@ func (e TimeEntry) Amount() float64 {
 
 // Data is the full persisted document.
 type Data struct {
-	Clients []Client    `json:"clients"`
-	Entries []TimeEntry `json:"entries"`
+	Clients  []Client    `json:"clients"`
+	Projects []Project   `json:"projects"`
+	Entries  []TimeEntry `json:"entries"`
 }
 
 // ClientByID returns a pointer to the matching client, or nil.
@@ -53,6 +98,27 @@ func (d *Data) ClientByID(id string) *Client {
 		}
 	}
 	return nil
+}
+
+// ProjectByID returns a pointer to the matching project, or nil.
+func (d *Data) ProjectByID(id string) *Project {
+	for i := range d.Projects {
+		if d.Projects[i].ID == id {
+			return &d.Projects[i]
+		}
+	}
+	return nil
+}
+
+// ProjectsForClient returns the projects belonging to the given client.
+func (d *Data) ProjectsForClient(clientID string) []Project {
+	var out []Project
+	for _, p := range d.Projects {
+		if p.ClientID == clientID {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // currencySymbols maps common ISO currency codes to their display symbols.

@@ -38,18 +38,82 @@ CREATE TABLE IF NOT EXISTS clients (
     hourly_rate REAL NOT NULL DEFAULT 0,
     currency    TEXT NOT NULL DEFAULT 'USD'
 );
+CREATE TABLE IF NOT EXISTS projects (
+    id          TEXT PRIMARY KEY,
+    client_id   TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'Active'
+);
 CREATE TABLE IF NOT EXISTS entries (
     id          TEXT PRIMARY KEY,
     client_id   TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    project_id  TEXT NOT NULL DEFAULT '',
     date        TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     minutes     INTEGER NOT NULL DEFAULT 0,
     rate        REAL NOT NULL DEFAULT 0,
-    billed      INTEGER NOT NULL DEFAULT 0
+    billed      INTEGER NOT NULL DEFAULT 0,
+    category    TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT '',
+    highlight   INTEGER NOT NULL DEFAULT 0,
+    blocker     INTEGER NOT NULL DEFAULT 0,
+    tags        TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_entries_client ON entries(client_id);
 CREATE INDEX IF NOT EXISTS idx_entries_date ON entries(date);
+CREATE INDEX IF NOT EXISTS idx_projects_client ON projects(client_id);
 `
+
+// entryColumns are the journaling columns added after the original schema. On
+// databases created before the work-journal pivot the entries table lacks them,
+// so migrate() adds any that are missing.
+var entryColumns = []struct{ name, def string }{
+	{"project_id", "TEXT NOT NULL DEFAULT ''"},
+	{"category", "TEXT NOT NULL DEFAULT ''"},
+	{"status", "TEXT NOT NULL DEFAULT ''"},
+	{"highlight", "INTEGER NOT NULL DEFAULT 0"},
+	{"blocker", "INTEGER NOT NULL DEFAULT 0"},
+	{"tags", "TEXT NOT NULL DEFAULT ''"},
+}
+
+// migrate brings an existing database up to the current schema by adding any
+// missing journaling columns to the entries table. It is idempotent: CREATE
+// TABLE IF NOT EXISTS never alters an existing table, so newly-added columns
+// must be applied here for databases that predate the work-journal pivot.
+func migrate(db *sql.DB) error {
+	rows, err := db.Query(`PRAGMA table_info(entries)`)
+	if err != nil {
+		return err
+	}
+	have := map[string]bool{}
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		have[name] = true
+	}
+	rows.Close()
+	for _, c := range entryColumns {
+		if have[c.name] {
+			continue
+		}
+		if _, err := db.Exec(`ALTER TABLE entries ADD COLUMN ` + c.name + ` ` + c.def); err != nil {
+			return err
+		}
+	}
+	// The project_id index must be created after the column exists (on legacy
+	// databases it is added by the loop above).
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_entries_project ON entries(project_id)`); err != nil {
+		return err
+	}
+	return nil
+}
 
 // Open opens (creating if needed) the database at path and applies the schema.
 // If the database is empty and a legacy data.json sits beside it, that file is
@@ -63,6 +127,10 @@ func Open(path string) (*Store, error) {
 		return nil, err
 	}
 	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := migrate(db); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -110,10 +178,19 @@ func (s *Store) maybeImportJSON(jsonPath string) error {
 			return err
 		}
 	}
+	for _, p := range data.Projects {
+		if _, err := tx.Exec(
+			`INSERT INTO projects(id,client_id,name,description,status) VALUES(?,?,?,?,?)`,
+			p.ID, p.ClientID, p.Name, p.Description, p.Status); err != nil {
+			return err
+		}
+	}
 	for _, e := range data.Entries {
 		if _, err := tx.Exec(
-			`INSERT INTO entries(id,client_id,date,description,minutes,rate,billed) VALUES(?,?,?,?,?,?,?)`,
-			e.ID, e.ClientID, e.Date.Format(time.RFC3339), e.Description, e.Minutes, e.Rate, boolToInt(e.Billed)); err != nil {
+			`INSERT INTO entries(id,client_id,project_id,date,description,minutes,rate,billed,category,status,highlight,blocker,tags)
+			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			e.ID, e.ClientID, e.ProjectID, e.Date.Format(time.RFC3339), e.Description, e.Minutes, e.Rate, boolToInt(e.Billed),
+			e.Category, e.Status, boolToInt(e.Highlight), boolToInt(e.Blocker), model.TagsString(e.Tags)); err != nil {
 			return err
 		}
 	}
@@ -136,16 +213,30 @@ func (s *Store) Snapshot() model.Data {
 			}
 		}
 	}
-	erows, err := s.db.Query(`SELECT id,client_id,date,description,minutes,rate,billed FROM entries ORDER BY date`)
+	prows, err := s.db.Query(`SELECT id,client_id,name,description,status FROM projects ORDER BY name COLLATE NOCASE`)
+	if err == nil {
+		defer prows.Close()
+		for prows.Next() {
+			var p model.Project
+			if err := prows.Scan(&p.ID, &p.ClientID, &p.Name, &p.Description, &p.Status); err == nil {
+				out.Projects = append(out.Projects, p)
+			}
+		}
+	}
+	erows, err := s.db.Query(`SELECT id,client_id,project_id,date,description,minutes,rate,billed,category,status,highlight,blocker,tags FROM entries ORDER BY date`)
 	if err == nil {
 		defer erows.Close()
 		for erows.Next() {
 			var e model.TimeEntry
-			var dateStr string
-			var billed int
-			if err := erows.Scan(&e.ID, &e.ClientID, &dateStr, &e.Description, &e.Minutes, &e.Rate, &billed); err == nil {
+			var dateStr, tags string
+			var billed, highlight, blocker int
+			if err := erows.Scan(&e.ID, &e.ClientID, &e.ProjectID, &dateStr, &e.Description, &e.Minutes, &e.Rate, &billed,
+				&e.Category, &e.Status, &highlight, &blocker, &tags); err == nil {
 				e.Date, _ = time.Parse(time.RFC3339, dateStr)
 				e.Billed = billed != 0
+				e.Highlight = highlight != 0
+				e.Blocker = blocker != 0
+				e.Tags = model.ParseTags(tags)
 				out.Entries = append(out.Entries, e)
 			}
 		}
@@ -175,10 +266,46 @@ func (s *Store) UpdateClient(c model.Client) error {
 	return checkAffected(res, err, "client not found")
 }
 
-// DeleteClient removes a client; its entries cascade-delete.
+// DeleteClient removes a client; its projects and entries cascade-delete.
 func (s *Store) DeleteClient(id string) error {
 	_, err := s.db.Exec(`DELETE FROM clients WHERE id=?`, id)
 	return err
+}
+
+// --- Projects ---
+
+// AddProject inserts a new project and returns it with a generated ID.
+func (s *Store) AddProject(p model.Project) (model.Project, error) {
+	p.ID = newID()
+	_, err := s.db.Exec(
+		`INSERT INTO projects(id,client_id,name,description,status) VALUES(?,?,?,?,?)`,
+		p.ID, p.ClientID, p.Name, p.Description, p.Status)
+	return p, err
+}
+
+// UpdateProject updates a project matched by ID.
+func (s *Store) UpdateProject(p model.Project) error {
+	res, err := s.db.Exec(
+		`UPDATE projects SET client_id=?,name=?,description=?,status=? WHERE id=?`,
+		p.ClientID, p.Name, p.Description, p.Status, p.ID)
+	return checkAffected(res, err, "project not found")
+}
+
+// DeleteProject removes a project. Its entries are kept but detached (their
+// project_id is cleared) so no journal history is lost.
+func (s *Store) DeleteProject(id string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE entries SET project_id='' WHERE project_id=?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM projects WHERE id=?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // --- Entries ---
@@ -187,16 +314,19 @@ func (s *Store) DeleteClient(id string) error {
 func (s *Store) AddEntry(e model.TimeEntry) (model.TimeEntry, error) {
 	e.ID = newID()
 	_, err := s.db.Exec(
-		`INSERT INTO entries(id,client_id,date,description,minutes,rate,billed) VALUES(?,?,?,?,?,?,?)`,
-		e.ID, e.ClientID, e.Date.Format(time.RFC3339), e.Description, e.Minutes, e.Rate, boolToInt(e.Billed))
+		`INSERT INTO entries(id,client_id,project_id,date,description,minutes,rate,billed,category,status,highlight,blocker,tags)
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		e.ID, e.ClientID, e.ProjectID, e.Date.Format(time.RFC3339), e.Description, e.Minutes, e.Rate, boolToInt(e.Billed),
+		e.Category, e.Status, boolToInt(e.Highlight), boolToInt(e.Blocker), model.TagsString(e.Tags))
 	return e, err
 }
 
 // UpdateEntry updates an entry matched by ID.
 func (s *Store) UpdateEntry(e model.TimeEntry) error {
 	res, err := s.db.Exec(
-		`UPDATE entries SET client_id=?,date=?,description=?,minutes=?,rate=?,billed=? WHERE id=?`,
-		e.ClientID, e.Date.Format(time.RFC3339), e.Description, e.Minutes, e.Rate, boolToInt(e.Billed), e.ID)
+		`UPDATE entries SET client_id=?,project_id=?,date=?,description=?,minutes=?,rate=?,billed=?,category=?,status=?,highlight=?,blocker=?,tags=? WHERE id=?`,
+		e.ClientID, e.ProjectID, e.Date.Format(time.RFC3339), e.Description, e.Minutes, e.Rate, boolToInt(e.Billed),
+		e.Category, e.Status, boolToInt(e.Highlight), boolToInt(e.Blocker), model.TagsString(e.Tags), e.ID)
 	return checkAffected(res, err, "entry not found")
 }
 

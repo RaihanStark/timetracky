@@ -55,27 +55,40 @@ func surface(content fyne.CanvasObject) fyne.CanvasObject {
 	bg := canvas.NewRectangle(theme.Color(theme.ColorNameInputBackground))
 	bg.StrokeColor = theme.Color(theme.ColorNameSeparator)
 	bg.StrokeWidth = 1
-	bg.CornerRadius = 12
+	bg.CornerRadius = 8
 	return container.NewStack(bg, container.NewPadded(content))
 }
 
-// statTile renders a compact labelled metric used in summary strips.
-func statTile(label, value string, valueColor color.Color) fyne.CanvasObject {
-	cap := muted(label)
+// statInline renders a metric as a single slim "label: value" row, for compact
+// footer strips where a full card would be too tall.
+func statInline(label, value string, valueColor color.Color) fyne.CanvasObject {
+	cap := muted(label + "  ")
 	val := canvas.NewText(value, valueColor)
-	val.TextSize = 20
+	val.TextSize = 13
 	val.TextStyle = fyne.TextStyle{Bold: true}
-	return surface(container.NewVBox(cap, val))
+	return container.NewHBox(cap, val)
 }
 
 // pill renders a small rounded badge with colored text on a tinted background.
 func pill(text string, fg color.Color) fyne.CanvasObject {
 	bg := canvas.NewRectangle(tint(fg, 0.16))
-	bg.CornerRadius = 9
+	bg.CornerRadius = 6
 	t := canvas.NewText(text, fg)
-	t.TextSize = 11
+	t.TextSize = 10
 	t.TextStyle = fyne.TextStyle{Bold: true}
 	return container.NewStack(bg, container.NewPadded(t))
+}
+
+// statusColor maps a project/entry status to a theme color for pills.
+func statusColor(status string) color.Color {
+	switch status {
+	case "Blocked", "On hold":
+		return theme.Color(theme.ColorNameWarning)
+	case "Done":
+		return theme.Color(theme.ColorNameSuccess)
+	default: // Active, In progress, ""
+		return theme.Color(theme.ColorNamePrimary)
+	}
 }
 
 // avatar renders a small rounded square containing the given initial, used as a
